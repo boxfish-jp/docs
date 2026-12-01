@@ -1,0 +1,39 @@
+name: textlint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  textlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+      - name: Lint changed Markdown files
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="$BASE_SHA"
+          elif [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            base="$BEFORE"
+          else
+            echo "::warning::Base commit '$BEFORE' is unavailable; linting only the last commit"
+            base="HEAD^"
+          fi
+
+          changed="$(git -c core.quotePath=false diff --diff-filter=ACMR --name-only "$base" HEAD -- '*.md')"
+          if [ -z "$changed" ]; then
+            echo "No changed Markdown files"
+            exit 0
+          fi
+
+          mapfile -t targets <<< "$changed"
+          nix run .#lint -- "${targets[@]}"
